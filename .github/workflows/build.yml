@@ -1,0 +1,74 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Susun project
+        run: |
+          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z" -d unzipped; done
+          P=out/app/src/main
+          mkdir -p $P/java/com/zexcure/max $P/res/drawable
+
+          for f in MainActivity.java Agent.java; do
+            S=$(find . -path ./out -prune -o -name "$f" -print | head -n 1)
+            if [ -z "$S" ]; then echo "$f tidak ada. Unggah ZexCureMax.zip ke repo."; find . -type f -not -path './.git/*'; exit 1; fi
+            cp "$S" $P/java/com/zexcure/max/
+          done
+          find . -path ./out -prune -o -name 'ic_*.xml' -exec cp {} $P/res/drawable/ \;
+
+          cat > out/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "ZexCureMax"
+          include ':app'
+          EOF
+
+          echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > out/build.gradle
+
+          cat > out/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.zexcure.max'
+            compileSdk 35
+            defaultConfig { applicationId 'com.zexcure.max'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          EOF
+
+          cat > $P/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="ZexCure Max" android:icon="@drawable/ic_agent" android:allowBackup="false"
+                android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+      - name: Build APK
+        run: gradle -p out assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZexCureMax-APK
+          path: out/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
